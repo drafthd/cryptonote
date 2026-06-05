@@ -45,7 +45,8 @@ namespace Crypto {
     static_assert(sizeof(chacha8_key) <= sizeof(Hash), "Size of hash must be at least that of chacha8_key");
     Hash pwd_hash;
     cn_slow_hash(context, password.data(), password.size(), pwd_hash);
-    memcpy(&key, &pwd_hash, sizeof(key));
+    static_assert(sizeof(key.data) <= sizeof(pwd_hash), "chacha8_key data must fit in Hash");
+    memcpy(key.data, &pwd_hash, sizeof(key.data));
     memset(&pwd_hash, 0, sizeof(pwd_hash));
   }
 }
