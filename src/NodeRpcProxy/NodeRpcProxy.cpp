@@ -6,6 +6,7 @@
 #include "NodeErrors.h"
 
 #include <atomic>
+#include <iostream>
 #include <system_error>
 #include <thread>
 
@@ -152,7 +153,8 @@ void NodeRpcProxy::workerThread(const INode::Callback& initialized_callback) {
     contextGroup.wait();
     // Make sure all remote spawns are executed
     m_dispatcher->yield();
-  } catch (std::exception&) {
+  } catch (const std::exception& e) {
+    std::cerr << "NodeRpcProxy worker thread failed: " << e.what() << std::endl;
   }
 
   m_dispatcher = nullptr;

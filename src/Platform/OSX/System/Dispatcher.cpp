@@ -4,6 +4,7 @@
 
 #include "Dispatcher.h"
 #include <cassert>
+#include <iostream>
 #include <string>
 #include <sys/errno.h>
 #include <sys/event.h>
@@ -385,7 +386,8 @@ void Dispatcher::contextProcedure(void* ucontext) {
     ++runningContextCount;
     try {
       context.procedure();
-    } catch(std::exception&) {
+    } catch (const std::exception& e) {
+      std::cerr << "Dispatcher: unhandled exception in context procedure: " << e.what() << std::endl;
     }
 
     if (context.group != nullptr) {

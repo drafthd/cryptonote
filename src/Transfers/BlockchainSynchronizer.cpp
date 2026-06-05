@@ -359,7 +359,8 @@ void BlockchainSynchronizer::startBlockchainSync() {
         processBlocks(response);
       }
     }
-  } catch (std::exception&) {
+  } catch (const std::exception& e) {
+    std::cerr << "BlockchainSynchronizer::startBlockchainSync failed: " << e.what() << std::endl;
     setFutureStateIf(State::idle,  [this] { return m_futureState != State::stopped; });
     m_observerManager.notify(&IBlockchainSynchronizerObserver::synchronizationCompleted, std::make_error_code(std::errc::invalid_argument));
   }
@@ -386,7 +387,8 @@ void BlockchainSynchronizer::processBlocks(GetBlocksResponse& response) {
         for (const auto& txShortInfo : block.txsShortInfo) {
           completeBlock.transactions.push_back(createTransactionPrefix(txShortInfo.txPrefix, reinterpret_cast<const Hash&>(txShortInfo.txId)));
         }
-      } catch (std::exception&) {
+      } catch (const std::exception& e) {
+        std::cerr << "BlockchainSynchronizer::processBlocks failed: " << e.what() << std::endl;
         setFutureStateIf(State::idle, [this] { return m_futureState != State::stopped; });
         m_observerManager.notify(&IBlockchainSynchronizerObserver::synchronizationCompleted, std::make_error_code(std::errc::invalid_argument));
         return;

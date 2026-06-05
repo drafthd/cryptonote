@@ -4,6 +4,7 @@
 
 #include "PeerListManager.h"
 
+#include <iostream>
 #include <time.h>
 #include <boost/foreach.hpp>
 #include <System/Ipv4Address.h>
@@ -188,7 +189,8 @@ bool PeerlistManager::set_peer_just_seen(PeerIdType peer, const NetworkAddress& 
     ple.id = peer;
     ple.last_seen = time(NULL);
     return append_with_peer_white(ple);
-  } catch (std::exception&) {
+  } catch (const std::exception& e) {
+    std::cerr << "PeerlistManager::set_peer_just_seen failed: " << e.what() << std::endl;
   }
 
   return false;
@@ -217,7 +219,8 @@ bool PeerlistManager::append_with_peer_white(const PeerlistEntry& ple)
       m_peers_gray.erase(by_addr_it_gr);
     }
     return true;
-  } catch (std::exception&) {
+  } catch (const std::exception& e) {
+    std::cerr << "PeerlistManager::append_with_peer_white failed: " << e.what() << std::endl;
   }
   return false;
 }
@@ -247,7 +250,8 @@ bool PeerlistManager::append_with_peer_gray(const PeerlistEntry& ple)
       m_peers_gray.replace(by_addr_it_gr, ple);
     }
     return true;
-  } catch (std::exception&) {
+  } catch (const std::exception& e) {
+    std::cerr << "PeerlistManager::append_with_peer_gray failed: " << e.what() << std::endl;
   }
   return false;
 }
