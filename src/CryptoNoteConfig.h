@@ -126,4 +126,7 @@ const std::initializer_list<CheckpointData> CHECKPOINTS = {
 };
 } // CryptoNote
 
-#define ALLOW_DEBUG_COMMANDS
+// ALLOW_DEBUG_COMMANDS exposes internal node state (OS version, peer IPs,
+// connection counts) over the P2P network.  It must NEVER be defined in
+// production builds.  Uncomment only for local debugging.
+// #define ALLOW_DEBUG_COMMANDS

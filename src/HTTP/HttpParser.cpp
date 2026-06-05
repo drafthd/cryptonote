@@ -191,6 +191,10 @@ size_t HttpParser::getBodyLen(const HttpRequest::Headers& headers) {
   auto it = headers.find("content-length");
   if (it != headers.end()) {
     size_t bytes = std::stoul(it->second);
+    if (bytes > MAX_HTTP_BODY_SIZE) {
+      throw std::system_error(make_error_code(CryptoNote::error::HttpParserErrorCodes::STREAM_NOT_GOOD),
+          "Content-Length exceeds maximum allowed size");
+    }
     return bytes;
   }
 

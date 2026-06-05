@@ -13,6 +13,8 @@
 
 namespace CryptoNote {
 
+const size_t MAX_HTTP_BODY_SIZE = 10 * 1024 * 1024; // 10 MB
+
 //Blocking HttpParser
 class HttpParser {
 public:
