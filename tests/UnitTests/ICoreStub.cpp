@@ -4,6 +4,7 @@
 
 #include "ICoreStub.h"
 
+#include <algorithm>
 #include "CryptoNoteCore/CryptoNoteFormatUtils.h"
 #include "CryptoNoteCore/CryptoNoteTools.h"
 #include "CryptoNoteCore/IBlock.h"
