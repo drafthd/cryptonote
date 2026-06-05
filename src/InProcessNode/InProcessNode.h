@@ -116,6 +116,8 @@ private:
   void isSynchronizedAsync(bool& syncStatus, const Callback& callback);
   std::error_code doIsSynchronized(bool& syncStatus);
 
+  bool checkInitialized(const Callback& callback);
+  void requireInitialized() const;
   void workerFunc();
   bool doShutdown();
 

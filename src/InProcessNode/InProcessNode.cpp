@@ -34,19 +34,30 @@ InProcessNode::~InProcessNode() {
   doShutdown();
 }
 
-bool InProcessNode::addObserver(INodeObserver* observer) {
+bool InProcessNode::checkInitialized(const Callback& callback) {
+  std::unique_lock<std::mutex> lock(mutex);
+  if (state != INITIALIZED) {
+    lock.unlock();
+    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
+    return false;
+  }
+  return true;
+}
+
+void InProcessNode::requireInitialized() const {
+  std::unique_lock<std::mutex> lock(mutex);
   if (state != INITIALIZED) {
     throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
   }
+}
 
+bool InProcessNode::addObserver(INodeObserver* observer) {
+  requireInitialized();
   return observerManager.add(observer);
 }
 
 bool InProcessNode::removeObserver(INodeObserver* observer) {
-  if (state != INITIALIZED) {
-    throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-  }
-
+  requireInitialized();
   return observerManager.remove(observer);
 }
 
@@ -97,12 +108,7 @@ void InProcessNode::workerFunc() {
 void InProcessNode::getNewBlocks(std::vector<Crypto::Hash>&& knownBlockIds, std::vector<CryptoNote::block_complete_entry>& newBlocks,
   uint32_t& startHeight, const Callback& callback)
 {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(&InProcessNode::getNewBlocksAsync,
@@ -132,32 +138,9 @@ std::error_code InProcessNode::doGetNewBlocks(std::vector<Crypto::Hash>&& knownB
   }
 
   try {
-    // TODO code duplication see RpcServer::on_get_blocks()
-    if (knownBlockIds.empty()) {
+    std::error_code ec = getNewBlocksFromCore(core, knownBlockIds, newBlocks, startHeight);
+    if (ec) {
       return make_error_code(CryptoNote::error::REQUEST_ERROR);
-    }
-
-    if (knownBlockIds.back() != core.getBlockIdByHeight(0)) {
-      return make_error_code(CryptoNote::error::REQUEST_ERROR);
-    }
-
-    uint32_t totalBlockCount;
-    std::vector<Crypto::Hash> supplement = core.findBlockchainSupplement(knownBlockIds, CryptoNote::COMMAND_RPC_GET_BLOCKS_FAST_MAX_COUNT, totalBlockCount, startHeight);
-
-    for (const auto& blockId : supplement) {
-      assert(core.have_block(blockId));
-      auto completeBlock = core.getBlock(blockId);
-      assert(completeBlock != nullptr);
-
-      CryptoNote::block_complete_entry be;
-      be.block = asString(toBinaryArray(completeBlock->getBlock()));
-
-      be.txs.reserve(completeBlock->getTransactionCount());
-      for (size_t i = 0; i < completeBlock->getTransactionCount(); ++i) {
-        be.txs.push_back(asString(toBinaryArray(completeBlock->getTransaction(i))));
-      }
-
-      newBlocks.push_back(std::move(be));
     }
   } catch (std::system_error& e) {
     return e.code();
@@ -171,12 +154,7 @@ std::error_code InProcessNode::doGetNewBlocks(std::vector<Crypto::Hash>&& knownB
 void InProcessNode::getTransactionOutsGlobalIndices(const Crypto::Hash& transactionHash, std::vector<uint32_t>& outsGlobalIndices,
     const Callback& callback)
 {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(&InProcessNode::getTransactionOutsGlobalIndicesAsync,
@@ -221,12 +199,7 @@ std::error_code InProcessNode::doGetTransactionOutsGlobalIndices(const Crypto::H
 void InProcessNode::getRandomOutsByAmounts(std::vector<uint64_t>&& amounts, uint64_t outsCount,
     std::vector<CryptoNote::COMMAND_RPC_GET_RANDOM_OUTPUTS_FOR_AMOUNTS::outs_for_amount>& result, const Callback& callback)
 {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(&InProcessNode::getRandomOutsByAmountsAsync,
@@ -278,12 +251,7 @@ std::error_code InProcessNode::doGetRandomOutsByAmounts(std::vector<uint64_t>&& 
 
 void InProcessNode::relayTransaction(const CryptoNote::Transaction& transaction, const Callback& callback)
 {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(&InProcessNode::relayTransactionAsync,
@@ -337,23 +305,12 @@ std::error_code InProcessNode::doRelayTransaction(const CryptoNote::Transaction&
 }
 
 size_t InProcessNode::getPeerCount() const {
-  {
-    std::unique_lock<std::mutex> lock(mutex);
-    if (state != INITIALIZED) {
-      throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    }
-  }
-
+  requireInitialized();
   return protocol.getPeerCount();
 }
 
 uint32_t InProcessNode::getLocalBlockCount() const {
-  {
-    std::unique_lock<std::mutex> lock(mutex);
-    if (state != INITIALIZED) {
-      throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    }
-  }
+  requireInitialized();
 
   uint32_t lastIndex;
   Crypto::Hash ignore;
@@ -364,23 +321,12 @@ uint32_t InProcessNode::getLocalBlockCount() const {
 }
 
 uint32_t InProcessNode::getKnownBlockCount() const {
-  {
-    std::unique_lock<std::mutex> lock(mutex);
-    if (state != INITIALIZED) {
-      throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    }
-  }
-
+  requireInitialized();
   return protocol.getObservedHeight();
 }
 
 uint32_t InProcessNode::getLastLocalBlockHeight() const {
-  {
-    std::unique_lock<std::mutex> lock(mutex);
-    if (state != INITIALIZED) {
-      throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    }
-  }
+  requireInitialized();
 
   uint32_t height;
   Crypto::Hash ignore;
@@ -391,22 +337,12 @@ uint32_t InProcessNode::getLastLocalBlockHeight() const {
 }
 
 uint32_t InProcessNode::getLastKnownBlockHeight() const {
-  {
-    std::unique_lock<std::mutex> lock(mutex);
-    if (state != INITIALIZED) {
-      throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    }
-  }
-
+  requireInitialized();
   return protocol.getObservedHeight() - 1;
 }
 
 uint64_t InProcessNode::getLastLocalBlockTimestamp() const {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    throw std::system_error(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-  }
-  lock.unlock();
+  requireInitialized();
 
   uint32_t ignore;
   Crypto::Hash hash;
@@ -447,12 +383,7 @@ void InProcessNode::blockchainSynchronized(uint32_t topHeight) {
 
 void InProcessNode::queryBlocks(std::vector<Crypto::Hash>&& knownBlockIds, uint64_t timestamp, std::vector<BlockShortEntry>& newBlocks,
   uint32_t& startHeight, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
           std::bind(&InProcessNode::queryBlocksLiteAsync,
@@ -480,41 +411,12 @@ std::error_code InProcessNode::doQueryBlocksLite(std::vector<Crypto::Hash>&& kno
     return make_error_code(CryptoNote::error::INTERNAL_NODE_ERROR);
   }
 
-  for (const auto& entry: entries) {
-    BlockShortEntry bse;
-    bse.blockHash = entry.blockId;
-    bse.hasBlock = false;
-
-    if (!entry.block.empty()) {
-      bse.hasBlock = true;
-      if (!fromBinaryArray(bse.block, asBinaryArray(entry.block))) {
-        return std::make_error_code(std::errc::invalid_argument);
-      }
-    }
-
-    for (const auto& tsi: entry.txPrefixes) {
-      TransactionShortInfo tpi;
-      tpi.txId = tsi.txHash;
-      tpi.txPrefix = tsi.txPrefix;
-
-      bse.txsShortInfo.push_back(std::move(tpi));
-    }
-
-    newBlocks.push_back(std::move(bse));
-  }
-
-  return std::error_code();
-
+  return convertBlockShortInfosToBlockShortEntries(entries, newBlocks);
 }
 
 void InProcessNode::getPoolSymmetricDifference(std::vector<Crypto::Hash>&& knownPoolTxIds, Crypto::Hash knownBlockId, bool& isBcActual,
         std::vector<std::unique_ptr<ITransactionReader>>& newTxs, std::vector<Crypto::Hash>& deletedTxIds, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post([this, knownPoolTxIds, knownBlockId, &isBcActual, &newTxs, &deletedTxIds, callback] () mutable {
     this->getPoolSymmetricDifferenceAsync(std::move(knownPoolTxIds), knownBlockId, isBcActual, newTxs, deletedTxIds, callback);
@@ -542,12 +444,7 @@ void InProcessNode::getPoolSymmetricDifferenceAsync(std::vector<Crypto::Hash>&& 
 }
 
 void InProcessNode::getMultisignatureOutputByGlobalIndex(uint64_t amount, uint32_t gindex, MultisignatureOutput& out, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post([this, amount, gindex, &out, callback]() mutable {
     this->getOutByMSigGIndexAsync(amount, gindex, out, callback);
@@ -567,12 +464,7 @@ void InProcessNode::getOutByMSigGIndexAsync(uint64_t amount, uint32_t gindex, Mu
 }
 
 void InProcessNode::getBlocks(const std::vector<uint32_t>& blockHeights, std::vector<std::vector<BlockDetails>>& blocks, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(
@@ -651,12 +543,7 @@ std::error_code InProcessNode::doGetBlocks(const std::vector<uint32_t>& blockHei
 }
 
 void InProcessNode::getBlocks(const std::vector<Crypto::Hash>& blockHashes, std::vector<BlockDetails>& blocks, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(
@@ -714,12 +601,7 @@ std::error_code InProcessNode::doGetBlocks(const std::vector<Crypto::Hash>& bloc
 }
 
 void InProcessNode::getBlocks(uint64_t timestampBegin, uint64_t timestampEnd, uint32_t blocksNumberLimit, std::vector<BlockDetails>& blocks, uint32_t& blocksNumberWithinTimestamps, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(
@@ -790,12 +672,7 @@ std::error_code InProcessNode::doGetBlocks(uint64_t timestampBegin, uint64_t tim
 }
 
 void InProcessNode::getTransactions(const std::vector<Crypto::Hash>& transactionHashes, std::vector<TransactionDetails>& transactions, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(
@@ -855,12 +732,7 @@ std::error_code InProcessNode::doGetTransactions(const std::vector<Crypto::Hash>
 }
 
 void InProcessNode::getPoolTransactions(uint64_t timestampBegin, uint64_t timestampEnd, uint32_t transactionsNumberLimit, std::vector<TransactionDetails>& transactions, uint64_t& transactionsNumberWithinTimestamps, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(
@@ -914,12 +786,7 @@ std::error_code InProcessNode::doGetPoolTransactions(uint64_t timestampBegin, ui
 }
 
 void InProcessNode::getTransactionsByPaymentId(const Crypto::Hash& paymentId, std::vector<TransactionDetails>& transactions, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(
@@ -967,12 +834,7 @@ std::error_code InProcessNode::doGetTransactionsByPaymentId(const Crypto::Hash& 
 }
 
 void InProcessNode::isSynchronized(bool& syncStatus, const Callback& callback) {
-  std::unique_lock<std::mutex> lock(mutex);
-  if (state != INITIALIZED) {
-    lock.unlock();
-    callback(make_error_code(CryptoNote::error::NOT_INITIALIZED));
-    return;
-  }
+  if (!checkInitialized(callback)) return;
 
   ioService.post(
     std::bind(

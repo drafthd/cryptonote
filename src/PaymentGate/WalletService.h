@@ -20,7 +20,22 @@
 #include <boost/multi_index/member.hpp>
 #include <boost/multi_index/hashed_index.hpp>
 
+#include "Wallet/WalletErrors.h"
+
 namespace PaymentService {
+
+template <typename F>
+std::error_code runWalletServiceAction(Logging::LoggerRef& logger, const std::string& actionName, F&& action) {
+  try {
+    return action();
+  } catch (std::system_error& x) {
+    logger(Logging::WARNING) << "Error while " << actionName << ": " << x.what();
+    return x.code();
+  } catch (std::exception& x) {
+    logger(Logging::WARNING) << "Error while " << actionName << ": " << x.what();
+    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
+  }
+}
 
 struct WalletConfiguration {
   std::string walletFile;
