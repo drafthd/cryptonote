@@ -6,6 +6,7 @@
 
 #include <future>
 #include <functional>
+#include <iostream>
 #include <memory>
 
 #include "CryptoNoteCore/CryptoNoteFormatUtils.h"
@@ -57,9 +58,11 @@ private:
     ContextCounterHolder counterHolder(asyncContextCounter);
     try {
       callback(ec);
+    } catch (const std::exception& e) {
+      std::cerr << "BlockchainExplorer async callback threw exception: " << e.what() << std::endl;
     } catch (...) {
-      return;
-    } 
+      std::cerr << "BlockchainExplorer async callback threw unknown exception" << std::endl;
+    }
   }
 
   const std::function<void(const INode::Callback&)> requestFunc;

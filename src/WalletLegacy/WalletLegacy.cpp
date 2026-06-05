@@ -4,6 +4,7 @@
 
 #include "WalletLegacy.h"
 
+#include <iostream>
 #include <string.h>
 #include <time.h>
 
@@ -215,14 +216,15 @@ void WalletLegacy::doLoad(std::istream& source) {
         std::stringstream stream(cache);
         m_transfersSync.load(stream);
       }
-    } catch (const std::exception&) {
-      // ignore cache loading errors
+    } catch (const std::exception& e) {
+      std::cerr << "WalletLegacy: cache loading error (non-fatal): " << e.what() << std::endl;
     }
   } catch (std::system_error& e) {
     runAtomic(m_cacheMutex, [this] () {this->m_state = WalletLegacy::NOT_INITIALIZED;} );
     m_observerManager.notify(&IWalletLegacyObserver::initCompleted, e.code());
     return;
-  } catch (std::exception&) {
+  } catch (const std::exception& e) {
+    std::cerr << "WalletLegacy initialization failed: " << e.what() << std::endl;
     runAtomic(m_cacheMutex, [this] () {this->m_state = WalletLegacy::NOT_INITIALIZED;} );
     m_observerManager.notify(&IWalletLegacyObserver::initCompleted, make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR));
     return;

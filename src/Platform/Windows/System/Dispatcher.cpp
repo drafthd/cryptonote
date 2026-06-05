@@ -4,6 +4,7 @@
 
 #include "Dispatcher.h"
 #include <cassert>
+#include <iostream>
 #include <string>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -369,7 +370,8 @@ void Dispatcher::contextProcedure() {
     ++runningContextCount;
     try {
       context.procedure();
-    } catch (std::exception&) {
+    } catch (const std::exception& e) {
+      std::cerr << "Dispatcher: unhandled exception in context procedure: " << e.what() << std::endl;
     }
 
     if (context.group != nullptr) {

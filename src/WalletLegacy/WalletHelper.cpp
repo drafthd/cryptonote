@@ -6,6 +6,7 @@
 #include "Common/PathTools.h"
 
 #include <fstream>
+#include <iostream>
 #include <boost/filesystem.hpp>
 
 using namespace CryptoNote;
@@ -28,7 +29,8 @@ std::error_code walletSaveWrapper(CryptoNote::IWalletLegacy& wallet, std::ofstre
     wallet.addObserver(&o);
     wallet.save(file, saveDetailes, saveCache);
     e = f.get();
-  } catch (std::exception&) {
+  } catch (const std::exception& e) {
+    std::cerr << "walletSaveWrapper failed: " << e.what() << std::endl;
     wallet.removeObserver(&o);
     return make_error_code(std::errc::invalid_argument);
   }

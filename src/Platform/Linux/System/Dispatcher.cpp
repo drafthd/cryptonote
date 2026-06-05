@@ -4,6 +4,7 @@
 
 #include "Dispatcher.h"
 #include <cassert>
+#include <iostream>
 
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
@@ -411,7 +412,8 @@ void Dispatcher::contextProcedure(void* ucontext) {
     ++runningContextCount;
     try {
       context.procedure();
-    } catch(std::exception&) {
+    } catch (const std::exception& e) {
+      std::cerr << "Dispatcher: unhandled exception in context procedure: " << e.what() << std::endl;
     }
 
     if (context.group != nullptr) {
