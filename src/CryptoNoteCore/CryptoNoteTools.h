@@ -5,6 +5,7 @@
 #pragma once
 
 #include <limits>
+#include <system_error>
 #include "Common/MemoryInputStream.h"
 #include "Common/StringTools.h"
 #include "Common/VectorOutputStream.h"
@@ -13,6 +14,11 @@
 #include "CryptoNoteSerialization.h"
 
 namespace CryptoNote {
+
+struct BlockShortEntry;
+struct BlockShortInfo;
+struct block_complete_entry;
+class ICore;
 
 void getBinaryArrayHash(const BinaryArray& binaryArray, Crypto::Hash& hash);
 Crypto::Hash getBinaryArrayHash(const BinaryArray& binaryArray);
@@ -110,4 +116,15 @@ uint64_t getInputAmount(const Transaction& transaction);
 std::vector<uint64_t> getInputsAmounts(const Transaction& transaction);
 uint64_t getOutputAmount(const Transaction& transaction);
 void decomposeAmount(uint64_t amount, uint64_t dustThreshold, std::vector<uint64_t>& decomposedAmounts);
+
+bool convertBlockShortInfoToBlockShortEntry(const BlockShortInfo& bsi, BlockShortEntry& entry);
+std::error_code convertBlockShortInfosToBlockShortEntries(
+    const std::vector<BlockShortInfo>& items,
+    std::vector<BlockShortEntry>& newBlocks);
+
+std::error_code getNewBlocksFromCore(
+    ICore& core,
+    std::vector<Crypto::Hash>& knownBlockIds,
+    std::vector<block_complete_entry>& newBlocks,
+    uint32_t& startHeight);
 }

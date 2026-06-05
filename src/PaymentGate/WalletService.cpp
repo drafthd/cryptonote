@@ -321,6 +321,39 @@ std::vector<CryptoNote::WalletOrder> convertWalletRpcOrdersToWalletOrders(const 
   return result;
 }
 
+CryptoNote::TransactionParameters buildTransactionParams(
+    const std::vector<std::string>& sourceAddresses,
+    const std::vector<PaymentService::WalletRpcOrder>& transfers,
+    const std::string& changeAddress,
+    uint64_t fee,
+    uint16_t anonymity,
+    uint64_t unlockTime,
+    const std::string& paymentId,
+    const std::string& extra,
+    const CryptoNote::Currency& currency,
+    Logging::LoggerRef& logger) {
+  validateAddresses(sourceAddresses, currency, logger);
+  validateAddresses(collectDestinationAddresses(transfers), currency, logger);
+  if (!changeAddress.empty()) {
+    validateAddresses({ changeAddress }, currency, logger);
+  }
+
+  CryptoNote::TransactionParameters params;
+  if (!paymentId.empty()) {
+    addPaymentIdToExtra(paymentId, params.extra);
+  } else {
+    params.extra = Common::asString(Common::fromHex(extra));
+  }
+
+  params.sourceAddresses = sourceAddresses;
+  params.destinations = convertWalletRpcOrdersToWalletOrders(transfers);
+  params.fee = fee;
+  params.mixIn = anonymity;
+  params.unlockTimestamp = unlockTime;
+  params.changeDestination = changeAddress;
+  return params;
+}
+
 }
 
 void createWalletFile(std::fstream& walletFile, const std::string& filename) {
@@ -459,7 +492,7 @@ void WalletService::loadTransactionIdIndex() {
 }
 
 std::error_code WalletService::resetWallet() {
-  try {
+  return runWalletServiceAction(logger, "reseting wallet", [this]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     logger(Logging::INFO) << "Reseting wallet";
@@ -471,19 +504,12 @@ std::error_code WalletService::resetWallet() {
 
     reset();
     logger(Logging::INFO) << "Wallet has been reset";
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while reseting wallet: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while reseting wallet: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::replaceWithNewWallet(const std::string& viewSecretKeyText) {
-  try {
+  return runWalletServiceAction(logger, "replacing container", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     Crypto::SecretKey viewSecretKey;
@@ -500,19 +526,12 @@ std::error_code WalletService::replaceWithNewWallet(const std::string& viewSecre
 
     replaceWithNewWallet(viewSecretKey);
     logger(Logging::INFO) << "The container has been replaced";
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while replacing container: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while replacing container: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::createAddress(const std::string& spendSecretKeyText, std::string& address) {
-  try {
+  return runWalletServiceAction(logger, "creating address", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     logger(Logging::DEBUGGING) << "Creating address";
@@ -524,35 +543,24 @@ std::error_code WalletService::createAddress(const std::string& spendSecretKeyTe
     }
 
     address = wallet.createAddress(secretKey);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while creating address: " << x.what();
-    return x.code();
-  }
-
-  logger(Logging::DEBUGGING) << "Created address " << address;
-
-  return std::error_code();
+    logger(Logging::DEBUGGING) << "Created address " << address;
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::createAddress(std::string& address) {
-  try {
+  return runWalletServiceAction(logger, "creating address", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     logger(Logging::DEBUGGING) << "Creating address";
-
     address = wallet.createAddress();
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while creating address: " << x.what();
-    return x.code();
-  }
-
-  logger(Logging::DEBUGGING) << "Created address " << address;
-
-  return std::error_code();
+    logger(Logging::DEBUGGING) << "Created address " << address;
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::createTrackingAddress(const std::string& spendPublicKeyText, std::string& address) {
-  try {
+  return runWalletServiceAction(logger, "creating tracking address", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     logger(Logging::DEBUGGING) << "Creating tracking address";
@@ -564,81 +572,59 @@ std::error_code WalletService::createTrackingAddress(const std::string& spendPub
     }
 
     address = wallet.createAddress(publicKey);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while creating tracking address: " << x.what();
-    return x.code();
-  }
-
-  logger(Logging::DEBUGGING) << "Created address " << address;
-  return std::error_code();
+    logger(Logging::DEBUGGING) << "Created address " << address;
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::deleteAddress(const std::string& address) {
-  try {
+  return runWalletServiceAction(logger, "deleting address", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     logger(Logging::DEBUGGING) << "Delete address request came";
     wallet.deleteAddress(address);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while deleting address: " << x.what();
-    return x.code();
-  }
-
-  logger(Logging::DEBUGGING) << "Address " << address << " successfully deleted";
-  return std::error_code();
+    logger(Logging::DEBUGGING) << "Address " << address << " successfully deleted";
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getSpendkeys(const std::string& address, std::string& publicSpendKeyText, std::string& secretSpendKeyText) {
-  try {
+  return runWalletServiceAction(logger, "getting spend key", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     CryptoNote::KeyPair key = wallet.getAddressSpendKey(address);
-
     publicSpendKeyText = Common::podToHex(key.publicKey);
     secretSpendKeyText = Common::podToHex(key.secretKey);
-
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting spend key: " << x.what();
-    return x.code();
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getBalance(const std::string& address, uint64_t& availableBalance, uint64_t& lockedAmount) {
-  try {
+  return runWalletServiceAction(logger, "getting balance", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     logger(Logging::DEBUGGING) << "Getting balance for address " << address;
 
     availableBalance = wallet.getActualBalance(address);
     lockedAmount = wallet.getPendingBalance(address);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting balance: " << x.what();
-    return x.code();
-  }
-
-  logger(Logging::DEBUGGING) << address << " actual balance: " << availableBalance << ", pending: " << lockedAmount;
-  return std::error_code();
+    logger(Logging::DEBUGGING) << address << " actual balance: " << availableBalance << ", pending: " << lockedAmount;
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getBalance(uint64_t& availableBalance, uint64_t& lockedAmount) {
-  try {
+  return runWalletServiceAction(logger, "getting balance", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     logger(Logging::DEBUGGING) << "Getting wallet balance";
 
     availableBalance = wallet.getActualBalance();
     lockedAmount = wallet.getPendingBalance();
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting balance: " << x.what();
-    return x.code();
-  }
-
-  logger(Logging::DEBUGGING) << "Wallet actual balance: " << availableBalance << ", pending: " << lockedAmount;
-  return std::error_code();
+    logger(Logging::DEBUGGING) << "Wallet actual balance: " << availableBalance << ", pending: " << lockedAmount;
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getBlockHashes(uint32_t firstBlockIndex, uint32_t blockCount, std::vector<std::string>& blockHashes) {
-  try {
+  return runWalletServiceAction(logger, "getting block hashes", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     std::vector<Crypto::Hash> hashes = wallet.getBlockHashes(firstBlockIndex, blockCount);
 
@@ -646,30 +632,22 @@ std::error_code WalletService::getBlockHashes(uint32_t firstBlockIndex, uint32_t
     for (const auto& hash: hashes) {
       blockHashes.push_back(Common::podToHex(hash));
     }
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting block hashes: " << x.what();
-    return x.code();
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getViewKey(std::string& viewSecretKey) {
-  try {
+  return runWalletServiceAction(logger, "getting view key", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     CryptoNote::KeyPair viewKey = wallet.getViewKey();
     viewSecretKey = Common::podToHex(viewKey.secretKey);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting view key: " << x.what();
-    return x.code();
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getTransactionHashes(const std::vector<std::string>& addresses, const std::string& blockHashString,
   uint32_t blockCount, const std::string& paymentId, std::vector<TransactionHashesInBlockRpcInfo>& transactionHashes) {
-  try {
+  return runWalletServiceAction(logger, "getting transactions", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     validateAddresses(addresses, currency, logger);
 
@@ -681,20 +659,13 @@ std::error_code WalletService::getTransactionHashes(const std::vector<std::strin
     Crypto::Hash blockHash = parseHash(blockHashString, logger);
 
     transactionHashes = getRpcTransactionHashes(blockHash, blockCount, transactionFilter);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getTransactionHashes(const std::vector<std::string>& addresses, uint32_t firstBlockIndex,
   uint32_t blockCount, const std::string& paymentId, std::vector<TransactionHashesInBlockRpcInfo>& transactionHashes) {
-  try {
+  return runWalletServiceAction(logger, "getting transactions", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     validateAddresses(addresses, currency, logger);
 
@@ -704,21 +675,13 @@ std::error_code WalletService::getTransactionHashes(const std::vector<std::strin
 
     TransactionsInBlockInfoFilter transactionFilter(addresses, paymentId);
     transactionHashes = getRpcTransactionHashes(firstBlockIndex, blockCount, transactionFilter);
-
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getTransactions(const std::vector<std::string>& addresses, const std::string& blockHashString,
   uint32_t blockCount, const std::string& paymentId, std::vector<TransactionsInBlockRpcInfo>& transactions) {
-  try {
+  return runWalletServiceAction(logger, "getting transactions", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     validateAddresses(addresses, currency, logger);
 
@@ -727,24 +690,15 @@ std::error_code WalletService::getTransactions(const std::vector<std::string>& a
     }
 
     TransactionsInBlockInfoFilter transactionFilter(addresses, paymentId);
-
     Crypto::Hash blockHash = parseHash(blockHashString, logger);
-
     transactions = getRpcTransactions(blockHash, blockCount, transactionFilter);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getTransactions(const std::vector<std::string>& addresses, uint32_t firstBlockIndex,
   uint32_t blockCount, const std::string& paymentId, std::vector<TransactionsInBlockRpcInfo>& transactions) {
-  try {
+  return runWalletServiceAction(logger, "getting transactions", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     validateAddresses(addresses, currency, logger);
 
@@ -753,21 +707,13 @@ std::error_code WalletService::getTransactions(const std::vector<std::string>& a
     }
 
     TransactionsInBlockInfoFilter transactionFilter(addresses, paymentId);
-
     transactions = getRpcTransactions(firstBlockIndex, blockCount, transactionFilter);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting transactions: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getTransaction(const std::string& transactionHash, TransactionRpcInfo& transaction) {
-  try {
+  return runWalletServiceAction(logger, "getting transaction", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
     Crypto::Hash hash = parseHash(transactionHash, logger);
 
@@ -779,19 +725,12 @@ std::error_code WalletService::getTransaction(const std::string& transactionHash
     }
 
     transaction = convertTransactionWithTransfersToTransactionRpcInfo(transactionWithTransfers);
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting transaction: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting transaction: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getAddresses(std::vector<std::string>& addresses) {
-  try {
+  return runWalletServiceAction(logger, "getting addresses", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     addresses.clear();
@@ -800,94 +739,44 @@ std::error_code WalletService::getAddresses(std::vector<std::string>& addresses)
     for (size_t i = 0; i < wallet.getAddressCount(); ++i) {
       addresses.push_back(wallet.getAddress(i));
     }
-  } catch (std::exception& e) {
-    logger(Logging::WARNING) << "Can't get addresses: " << e.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::sendTransaction(const SendTransaction::Request& request, std::string& transactionHash) {
-  try {
+  return runWalletServiceAction(logger, "sending transaction", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
-    validateAddresses(request.sourceAddresses, currency, logger);
-    validateAddresses(collectDestinationAddresses(request.transfers), currency, logger);
-    if (!request.changeAddress.empty()) {
-      validateAddresses({ request.changeAddress }, currency, logger);
-    }
-
-    CryptoNote::TransactionParameters sendParams;
-    if (!request.paymentId.empty()) {
-      addPaymentIdToExtra(request.paymentId, sendParams.extra);
-    } else {
-      sendParams.extra = Common::asString(Common::fromHex(request.extra));
-    }
-
-    sendParams.sourceAddresses = request.sourceAddresses;
-    sendParams.destinations = convertWalletRpcOrdersToWalletOrders(request.transfers);
-    sendParams.fee = request.fee;
-    sendParams.mixIn = request.anonymity;
-    sendParams.unlockTimestamp = request.unlockTime;
-    sendParams.changeDestination = request.changeAddress;
+    auto sendParams = buildTransactionParams(
+        request.sourceAddresses, request.transfers, request.changeAddress,
+        request.fee, request.anonymity, request.unlockTime,
+        request.paymentId, request.extra, currency, logger);
 
     size_t transactionId = wallet.transfer(sendParams);
     transactionHash = Common::podToHex(wallet.getTransaction(transactionId).hash);
-
     logger(Logging::DEBUGGING) << "Transaction " << transactionHash << " has been sent";
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while sending transaction: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while sending transaction: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::createDelayedTransaction(const CreateDelayedTransaction::Request& request, std::string& transactionHash) {
-  try {
+  return runWalletServiceAction(logger, "creating delayed transaction", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
-    validateAddresses(request.addresses, currency, logger);
-    validateAddresses(collectDestinationAddresses(request.transfers), currency, logger);
-    if (!request.changeAddress.empty()) {
-      validateAddresses({ request.changeAddress }, currency, logger);
-    }
-
-    CryptoNote::TransactionParameters sendParams;
-    if (!request.paymentId.empty()) {
-      addPaymentIdToExtra(request.paymentId, sendParams.extra);
-    } else {
-      sendParams.extra = Common::asString(Common::fromHex(request.extra));
-    }
-
-    sendParams.sourceAddresses = request.addresses;
-    sendParams.destinations = convertWalletRpcOrdersToWalletOrders(request.transfers);
-    sendParams.fee = request.fee;
-    sendParams.mixIn = request.anonymity;
-    sendParams.unlockTimestamp = request.unlockTime;
-    sendParams.changeDestination = request.changeAddress;
+    auto sendParams = buildTransactionParams(
+        request.addresses, request.transfers, request.changeAddress,
+        request.fee, request.anonymity, request.unlockTime,
+        request.paymentId, request.extra, currency, logger);
 
     size_t transactionId = wallet.makeTransaction(sendParams);
     transactionHash = Common::podToHex(wallet.getTransaction(transactionId).hash);
-
     logger(Logging::DEBUGGING) << "Delayed transaction " << transactionHash << " has been created";
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while creating delayed transaction: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while creating delayed transaction: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getDelayedTransactionHashes(std::vector<std::string>& transactionHashes) {
-  try {
+  return runWalletServiceAction(logger, "getting delayed transaction hashes", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     std::vector<size_t> transactionIds = wallet.getDelayedTransactionIds();
@@ -896,20 +785,12 @@ std::error_code WalletService::getDelayedTransactionHashes(std::vector<std::stri
     for (auto id: transactionIds) {
       transactionHashes.emplace_back(Common::podToHex(wallet.getTransaction(id).hash));
     }
-
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting delayed transaction hashes: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting delayed transaction hashes: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::deleteDelayedTransaction(const std::string& transactionHash) {
-  try {
+  return runWalletServiceAction(logger, "deleting delayed transaction", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     parseHash(transactionHash, logger); //validate transactionHash parameter
@@ -921,21 +802,13 @@ std::error_code WalletService::deleteDelayedTransaction(const std::string& trans
 
     size_t transactionId = idIt->second;
     wallet.rollbackUncommitedTransaction(transactionId);
-
     logger(Logging::DEBUGGING) << "Delayed transaction " << transactionHash << " has been canceled";
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while deleting delayed transaction hashes: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while deleting delayed transaction hashes: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::sendDelayedTransaction(const std::string& transactionHash) {
-  try {
+  return runWalletServiceAction(logger, "sending delayed transaction", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     parseHash(transactionHash, logger); //validate transactionHash parameter
@@ -947,21 +820,13 @@ std::error_code WalletService::sendDelayedTransaction(const std::string& transac
 
     size_t transactionId = idIt->second;
     wallet.commitTransaction(transactionId);
-
     logger(Logging::DEBUGGING) << "Delayed transaction " << transactionHash << " has been sent";
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while sending delayed transaction hashes: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while sending delayed transaction hashes: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getUnconfirmedTransactionHashes(const std::vector<std::string>& addresses, std::vector<std::string>& transactionHashes) {
-  try {
+  return runWalletServiceAction(logger, "getting unconfirmed transaction hashes", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     validateAddresses(addresses, currency, logger);
@@ -975,19 +840,12 @@ std::error_code WalletService::getUnconfirmedTransactionHashes(const std::vector
         transactionHashes.emplace_back(Common::podToHex(transaction.transaction.hash));
       }
     }
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting unconfirmed transaction hashes: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting unconfirmed transaction hashes: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 std::error_code WalletService::getStatus(uint32_t& blockCount, uint32_t& knownBlockCount, std::string& lastBlockHash, uint32_t& peerCount) {
-  try {
+  return runWalletServiceAction(logger, "getting status", [&]() -> std::error_code {
     System::EventLock lk(readyEvent);
 
     knownBlockCount = node.getKnownBlockCount();
@@ -996,15 +854,8 @@ std::error_code WalletService::getStatus(uint32_t& blockCount, uint32_t& knownBl
 
     auto lastHashes = wallet.getBlockHashes(blockCount - 1, 1);
     lastBlockHash = Common::podToHex(lastHashes.back());
-  } catch (std::system_error& x) {
-    logger(Logging::WARNING) << "Error while getting status: " << x.what();
-    return x.code();
-  } catch (std::exception& x) {
-    logger(Logging::WARNING) << "Error while getting status: " << x.what();
-    return make_error_code(CryptoNote::error::INTERNAL_WALLET_ERROR);
-  }
-
-  return std::error_code();
+    return std::error_code();
+  });
 }
 
 void WalletService::refresh() {

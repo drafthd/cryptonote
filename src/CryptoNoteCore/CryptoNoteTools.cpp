@@ -4,6 +4,11 @@
 
 #include "CryptoNoteTools.h"
 #include "CryptoNoteFormatUtils.h"
+#include "CryptoNoteConfig.h"
+#include "CryptoNoteCore/IBlock.h"
+#include "CryptoNoteCore/ICore.h"
+#include "CryptoNoteProtocol/CryptoNoteProtocolDefinitions.h"
+#include "INode.h"
 
 namespace CryptoNote {
 template<>
@@ -76,6 +81,76 @@ void decomposeAmount(uint64_t amount, uint64_t dustThreshold, std::vector<uint64
     decomposedAmounts.push_back(dust);
   }
   );
+}
+
+bool convertBlockShortInfoToBlockShortEntry(const BlockShortInfo& bsi, BlockShortEntry& entry) {
+  entry.blockHash = bsi.blockId;
+  entry.hasBlock = false;
+
+  if (!bsi.block.empty()) {
+    if (!fromBinaryArray(entry.block, Common::asBinaryArray(bsi.block))) {
+      return false;
+    }
+    entry.hasBlock = true;
+  }
+
+  for (const auto& txp : bsi.txPrefixes) {
+    TransactionShortInfo tsi;
+    tsi.txId = txp.txHash;
+    tsi.txPrefix = txp.txPrefix;
+    entry.txsShortInfo.push_back(std::move(tsi));
+  }
+
+  return true;
+}
+
+std::error_code convertBlockShortInfosToBlockShortEntries(
+    const std::vector<BlockShortInfo>& items,
+    std::vector<BlockShortEntry>& newBlocks) {
+  for (const auto& item : items) {
+    BlockShortEntry bse;
+    if (!convertBlockShortInfoToBlockShortEntry(item, bse)) {
+      return std::make_error_code(std::errc::invalid_argument);
+    }
+    newBlocks.push_back(std::move(bse));
+  }
+  return std::error_code();
+}
+
+std::error_code getNewBlocksFromCore(
+    ICore& core,
+    std::vector<Crypto::Hash>& knownBlockIds,
+    std::vector<block_complete_entry>& newBlocks,
+    uint32_t& startHeight) {
+  if (knownBlockIds.empty()) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  if (knownBlockIds.back() != core.getBlockIdByHeight(0)) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
+
+  uint32_t totalBlockCount;
+  std::vector<Crypto::Hash> supplement = core.findBlockchainSupplement(
+      knownBlockIds, COMMAND_RPC_GET_BLOCKS_FAST_MAX_COUNT, totalBlockCount, startHeight);
+
+  for (const auto& blockId : supplement) {
+    assert(core.have_block(blockId));
+    auto completeBlock = core.getBlock(blockId);
+    assert(completeBlock != nullptr);
+
+    block_complete_entry be;
+    be.block = Common::asString(toBinaryArray(completeBlock->getBlock()));
+
+    be.txs.reserve(completeBlock->getTransactionCount());
+    for (size_t i = 0; i < completeBlock->getTransactionCount(); ++i) {
+      be.txs.push_back(Common::asString(toBinaryArray(completeBlock->getTransaction(i))));
+    }
+
+    newBlocks.push_back(std::move(be));
+  }
+
+  return std::error_code();
 }
 
 }
