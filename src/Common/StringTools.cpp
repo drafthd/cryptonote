@@ -294,7 +294,7 @@ std::string ipAddressToString(uint32_t ip) {
   bytes[3] = (ip >> 24) & 0xFF;
 
   char buf[16];
-  sprintf(buf, "%d.%d.%d.%d", bytes[0], bytes[1], bytes[2], bytes[3]);
+  snprintf(buf, sizeof(buf), "%d.%d.%d.%d", bytes[0], bytes[1], bytes[2], bytes[3]);
 
   return std::string(buf);
 }
@@ -311,6 +311,10 @@ bool parseIpAddressAndPort(uint32_t& ip, uint32_t& port, const std::string& addr
     if (v[i] > 0xff) {
       return false;
     }
+  }
+
+  if (localPort > 65535) {
+    return false;
   }
 
   ip = (v[3] << 24) | (v[2] << 16) | (v[1] << 8) | v[0];
